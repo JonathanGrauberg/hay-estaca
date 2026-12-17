@@ -38,6 +38,7 @@ import type {
 import { Avatar } from "@/components/juntadas/Avatar";
 import { Ayuda } from "@/components/ui/Ayuda";
 import { Hoja } from "@/components/ui/Hoja";
+import { AvisoVoto, type Aviso } from "@/components/votaciones/AvisoVoto";
 import { cn } from "@/lib/utils";
 
 const tituloSeccion =
@@ -80,6 +81,7 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
   const { temporada, categorias, pendientes, integrantes } = datos;
   const router = useRouter();
   const [hoja, setHoja] = useState<HojaAbierta | null>(null);
+  const [aviso, setAviso] = useState<Aviso | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const porId = new Map(integrantes.map((i) => [i.id, i]));
@@ -118,7 +120,19 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
           <ElegirVoto
             categoria={hoja.categoria}
             integrantes={integrantes.filter((i) => i.id !== yoId)}
-            listo={cerrar}
+            listo={(primerVoto) => {
+              const votada = hoja.categoria;
+              // Cuenta sobre la lista, sumando la recién votada: da bien llegue o no
+              // todavía la lista actualizada del servidor.
+              const votadas = categorias.filter((c) => c.miVoto || c.id === votada.id).length;
+              setHoja(null);
+              setAviso({
+                categoria: votada.nombre,
+                votadas,
+                total: categorias.length,
+                cambio: !primerVoto,
+              });
+            }}
           />
         </Hoja>
       )}
@@ -441,6 +455,22 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
       {error && <p className="text-sm text-primary">{error}</p>}
       {admins}
       {hojas}
+      {aviso && (
+        <AvisoVoto
+          aviso={aviso}
+          nombre={nombre(yoId)}
+          siguiente={(() => {
+            const proxima = categorias.find((c) => !c.miVoto && c.nombre !== aviso.categoria);
+            return proxima
+              ? () => {
+                  setAviso(null);
+                  setHoja({ tipo: "votar", categoria: proxima });
+                }
+              : null;
+          })()}
+          cerrar={() => setAviso(null)}
+        />
+      )}
     </div>
   );
 }
@@ -492,7 +522,7 @@ function ElegirVoto({
 }: {
   categoria: CategoriaVista;
   integrantes: IntegranteVoto[];
-  listo: () => void;
+  listo: (primerVoto: boolean) => void;
 }) {
   const [elegido, setElegido] = useState(categoria.miVoto);
   const [error, setError] = useState<string | null>(null);
@@ -508,7 +538,7 @@ function ElegirVoto({
         return;
       }
       navigator.vibrate?.(20);
-      listo();
+      listo(categoria.miVoto === null);
     });
   }
 
