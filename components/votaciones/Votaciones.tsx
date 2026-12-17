@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   Check,
+  Eye,
   Lock,
   Mail,
   MailOpen,
@@ -25,8 +26,9 @@ import {
   elegirRevelador,
   proponerCategoria,
   renombrarCategoria,
-  revelarCategoria,
-  revelarTodas,
+  abrirSobre,
+  mostrarATodos,
+  mostrarTodosLosVotos,
   votar,
   type ResultadoVotacion,
 } from "@/lib/actions/votaciones";
@@ -91,15 +93,18 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
   };
   const total = integrantes.length;
   const misVotos = categorias.filter((c) => c.miVoto).length;
-  const faltaRevelar = temporada.cerrada && categorias.some((c) => !c.revelada);
+  const mostradas = categorias.filter((c) => c.revelada).length;
+  const todasMostradas = categorias.length > 0 && mostradas === categorias.length;
+  // Mientras falte mostrar algo (un podio o los votos completos), se sigue buscando.
+  const esperando = temporada.cerrada && (!todasMostradas || !temporada.votosVisibles);
 
-  // En la despedida todos miran el celu: cuando el que presenta abre un sobre, le
-  // aparece a todos sin recargar.
+  // En la despedida todos miran el celu (y los que no fueron, desde la casa): cuando
+  // se muestra un sobre, les aparece a todos sin recargar.
   useEffect(() => {
-    if (!faltaRevelar) return;
+    if (!esperando) return;
     const intervalo = window.setInterval(() => router.refresh(), REFRESCO_MS);
     return () => window.clearInterval(intervalo);
-  }, [faltaRevelar, router]);
+  }, [esperando, router]);
 
   function correr(accion: () => Promise<ResultadoVotacion>) {
     setError(null);
@@ -178,9 +183,9 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
     />
   );
 
-  // Botón "¿Quién revela?" de cada categoría (solo admin, hasta que se abre).
+  // Botón "¿Quién revela?" de cada categoría (solo admin, hasta que abre el sobre).
   function botonRevelador(categoria: CategoriaVista) {
-    if (!esAdmin || categoria.revelada) return null;
+    if (!esAdmin || categoria.abierta) return null;
     return (
       <button
         type="button"
@@ -194,7 +199,7 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
   }
 
   if (temporada.cerrada) {
-    const reveladas = categorias.filter((c) => c.revelada).length;
+    const faltan = categorias.length - mostradas;
     return (
       <div className="flex flex-col gap-6">
         <div className="flex flex-col items-center gap-1 rounded-lg border-l-4 border-l-primary bg-card px-4 py-4 text-center">
@@ -203,29 +208,11 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
             {temporada.prueba ? "ENSAYO DE LOS PREMIOS" : `¡LOS PREMIOS ${temporada.anio}!`}
           </p>
           <p className="text-sm text-muted-foreground">
-            La votación cerró. Cada sobre lo abre el que presenta la categoría
-            {categorias.length > 0 && ` · ${reveladas} de ${categorias.length} abiertos`}.
+            La votación cerró. Cada sobre lo abre el que presenta la categoría y después lo
+            muestra a todos
+            {categorias.length > 0 && ` · ${mostradas} de ${categorias.length} mostradas`}.
           </p>
         </div>
-        {esAdmin && faltaRevelar && (
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              if (
-                window.confirm(
-                  `¿Revelar las ${categorias.length - reveladas} categorías que faltan? Se abren todos los sobres a la vez (se ven cuántos votos sacó cada uno, nunca quién votó a quién).`,
-                )
-              ) {
-                correr(() => revelarTodas(temporada.id));
-              }
-            }}
-            className="flex items-center justify-center gap-2 rounded-full border-2 border-primary px-4 py-2.5 text-sm font-bold text-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-60"
-          >
-            <MailOpen className="h-4 w-4" />
-            Revelar votaciones ({categorias.length - reveladas} sin abrir)
-          </button>
-        )}
         {error && <p className="text-sm text-primary">{error}</p>}
         {categorias.length === 0 ? (
           <p className="text-center text-sm text-muted-foreground-2">
@@ -233,25 +220,98 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
           </p>
         ) : (
           <ul className="flex flex-col gap-3 lg:grid lg:grid-cols-2">
-            {categorias.map((categoria) =>
-              categoria.revelada ? (
-                <Resultado key={categoria.id} categoria={categoria} porId={porId} />
-              ) : (
+            {categorias.map((categoria) => {
+              const soyYo = categoria.reveladorId === yoId;
+              const mostrar = () => {
+                navigator.vibrate?.([30, 60, 30]);
+                correr(() => mostrarATodos(categoria.id));
+              };
+              if (categoria.revelada) {
+                return <Resultado key={categoria.id} categoria={categoria} porId={porId} />;
+              }
+              if (categoria.abierta && soyYo) {
+                return (
+                  <Resultado
+                    key={categoria.id}
+                    categoria={categoria}
+                    porId={porId}
+                    privado
+                    accion={
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => {
+                          if (window.confirm("¿Ya lo dijiste? Le aparece a todos en el celu.")) {
+                            mostrar();
+                          }
+                        }}
+                        className="flex items-center justify-center gap-2 rounded-full bg-primary px-4 py-3 text-base font-bold text-primary-foreground active:scale-95 disabled:opacity-60"
+                      >
+                        <Eye className="h-5 w-5" />
+                        {pending ? "Mostrando…" : "Mostrar a todos"}
+                      </button>
+                    }
+                  />
+                );
+              }
+              return (
                 <SobreCerrado
                   key={categoria.id}
                   categoria={categoria}
                   presenta={categoria.reveladorId ? nombre(categoria.reveladorId) : null}
-                  soyYo={categoria.reveladorId === yoId}
+                  soyYo={soyYo}
                   pending={pending}
                   abrir={() => {
                     navigator.vibrate?.([30, 60, 30]);
-                    correr(() => revelarCategoria(categoria.id));
+                    correr(() => abrirSobre(categoria.id));
                   }}
+                  mostrarPorEl={
+                    esAdmin && categoria.abierta
+                      ? () => {
+                          if (
+                            window.confirm(
+                              `¿Mostrarlo a todos por ${nombre(categoria.reveladorId)}? Lo van a ver todos (vos también) en este momento.`,
+                            )
+                          ) {
+                            mostrar();
+                          }
+                        }
+                      : null
+                  }
                   extra={botonRevelador(categoria)}
                 />
-              ),
-            )}
+              );
+            })}
           </ul>
+        )}
+        {esAdmin && !temporada.votosVisibles && categorias.length > 0 && (
+          <section className="flex flex-col gap-2 rounded-lg border-2 border-dashed border-primary/50 px-4 py-4">
+            <p className="text-sm font-semibold text-foreground">Mostrar todos los votos</p>
+            <p className="text-xs text-muted-foreground-2">
+              Solo lo ven los admin. Muestra en todos los celus los votos completos de cada
+              categoría (todos los votados, nunca quién votó a quién). No se puede volver atrás.
+            </p>
+            <button
+              type="button"
+              disabled={pending || !todasMostradas}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "¿Mostrar todos los votos? Todos van a ver cuántos votos sacó cada uno en cada categoría. No se puede volver atrás.",
+                  )
+                ) {
+                  correr(() => mostrarTodosLosVotos(temporada.id));
+                }
+              }}
+              className="rounded-full bg-primary px-4 py-3 text-sm font-bold text-primary-foreground active:scale-95 disabled:opacity-50"
+            >
+              {todasMostradas
+                ? "MOSTRAR TODOS LOS VOTOS"
+                : faltan === 1
+                  ? "Falta mostrar 1 categoría"
+                  : `Faltan mostrar ${faltan} categorías`}
+            </button>
+          </section>
         )}
         {admins}
         {hojas}
@@ -839,13 +899,14 @@ function EditarApertura({
   );
 }
 
-// Sobre sin abrir: el nombre de la categoría y los votos tapados con ####.
+// Sobre sin mostrar: el nombre de la categoría y los votos tapados con ####.
 function SobreCerrado({
   categoria,
   presenta,
   soyYo,
   pending,
   abrir,
+  mostrarPorEl,
   extra,
 }: {
   categoria: CategoriaVista;
@@ -853,17 +914,23 @@ function SobreCerrado({
   soyYo: boolean;
   pending: boolean;
   abrir: () => void;
+  // Solo admin, con el sobre ya abierto: por si el que presenta no lo muestra.
+  mostrarPorEl: (() => void) | null;
   extra: ReactNode;
 }) {
   return (
     <li
       className={cn(
         "flex flex-col gap-3 rounded-lg border-2 border-dashed bg-card px-4 py-4",
-        soyYo ? "border-primary" : "border-primary/40",
+        soyYo || categoria.abierta ? "border-primary" : "border-primary/40",
       )}
     >
       <div className="flex items-center gap-2">
-        <Mail className="h-6 w-6 shrink-0 text-primary" />
+        {categoria.abierta ? (
+          <MailOpen className="h-6 w-6 shrink-0 text-primary" />
+        ) : (
+          <Mail className="h-6 w-6 shrink-0 text-primary" />
+        )}
         <p className="min-w-0 flex-1 text-base font-semibold text-foreground">
           {categoria.nombre}
         </p>
@@ -879,17 +946,23 @@ function SobreCerrado({
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <p className="min-w-0 flex-1 text-xs text-muted-foreground-2">
-          {categoria.votaron} votos ·{" "}
-          {soyYo
-            ? "lo presentás vos"
-            : presenta
-              ? `lo abre ${presenta}`
-              : "falta elegir quién lo abre"}
+        <p
+          className={cn(
+            "min-w-0 flex-1 text-xs",
+            categoria.abierta ? "font-semibold text-primary" : "text-muted-foreground-2",
+          )}
+        >
+          {categoria.abierta
+            ? `👀 ${presenta ?? "El que presenta"} ya abrió el sobre…`
+            : soyYo
+              ? "Lo presentás vos"
+              : presenta
+                ? `Lo abre ${presenta}`
+                : "Falta elegir quién lo abre"}
         </p>
         {extra}
       </div>
-      {soyYo && (
+      {soyYo && !categoria.abierta && (
         <button
           type="button"
           disabled={pending}
@@ -900,34 +973,64 @@ function SobreCerrado({
           {pending ? "Abriendo…" : "Abrir el sobre"}
         </button>
       )}
+      {mostrarPorEl && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={mostrarPorEl}
+          className="self-start text-xs text-muted-foreground-2 underline-offset-2 hover:text-foreground hover:underline"
+        >
+          Mostrarlo a todos por {presenta ?? "él"}
+        </button>
+      )}
     </li>
   );
 }
 
-// Sobre abierto: el ganador grande y una barrita por cada uno, como las encuestas.
+const MEDALLA: Record<number, string> = { 1: "🥇", 2: "🥈", 3: "🥉" };
+
+// Sobre abierto: el podio (1.º grande con trofeo, 2.º y 3.º abajo). Con los votos
+// completos, además una barrita por cada votado. `privado`: lo está viendo solo el que
+// presenta, antes de mostrarlo.
 function Resultado({
   categoria,
   porId,
+  privado = false,
+  accion,
 }: {
   categoria: CategoriaVista;
   porId: Map<string, IntegranteVoto>;
+  privado?: boolean;
+  accion?: ReactNode;
 }) {
   const resultados = categoria.resultados ?? [];
-  const maximo = resultados[0]?.votos ?? 0;
+  const ganadores = resultados.filter((r) => r.puesto === 1);
+  const podio = resultados.filter((r) => r.puesto > 1 && r.puesto <= 3);
+  const maximo = ganadores[0]?.votos ?? 0;
   const totalVotos = resultados.reduce((suma, r) => suma + r.votos, 0);
-  const ganadores = resultados.filter((r) => r.votos === maximo && maximo > 0);
   const nombre = (id: string) => {
     const persona = porId.get(id);
     return persona ? persona.apodo || persona.nombre : "Ex integrante";
   };
+  const votos = (n: number) => `${n} ${n === 1 ? "voto" : "votos"}`;
 
   return (
-    <li className="sobre-abierto flex flex-col gap-4 rounded-lg border-2 border-primary bg-card px-4 py-4">
+    <li
+      className={cn(
+        "sobre-abierto flex flex-col gap-4 rounded-lg border-2 bg-card px-4 py-4",
+        privado ? "border-dashed border-primary" : "border-primary",
+      )}
+    >
       <div className="flex items-center gap-2">
         <MailOpen className="h-5 w-5 shrink-0 text-primary" />
         <p className="min-w-0 flex-1 text-sm font-semibold text-muted-foreground">
           {categoria.nombre}
         </p>
+        {privado && (
+          <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-primary">
+            Solo lo ves vos
+          </span>
+        )}
       </div>
       {ganadores.length === 0 ? (
         <p className="text-sm text-muted-foreground-2">Nadie votó en esta.</p>
@@ -948,53 +1051,85 @@ function Resultado({
                 ) : null;
               })}
             </div>
-            <p className="font-heading text-4xl leading-none tracking-wide text-primary">
+            <p className="flex items-center gap-2 font-heading text-4xl leading-none tracking-wide text-primary">
+              <Trophy className="h-7 w-7 shrink-0" />
               {ganadores.map((g) => nombre(g.id).toUpperCase()).join(" Y ")}
             </p>
             <p className="text-sm text-muted-foreground">
-              {ganadores.length > 1 ? "Empate con " : ""}
-              {maximo} {maximo === 1 ? "voto" : "votos"}
+              {ganadores.length > 1 ? "Empate con " : "1.er puesto · "}
+              {votos(maximo)}
             </p>
           </div>
-          <ul className="flex flex-col gap-2.5 border-t border-border pt-3">
-            {resultados.map((r) => {
-              const gana = r.votos === maximo;
-              return (
-                <li key={r.id} className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2 text-sm">
-                    {gana && <Trophy className="h-3.5 w-3.5 shrink-0 text-primary" />}
-                    <span
-                      className={cn(
-                        "min-w-0 flex-1 truncate",
-                        gana ? "font-semibold text-foreground" : "text-muted-foreground",
-                      )}
-                    >
+          {podio.length > 0 && !categoria.completos && (
+            <ul className="flex flex-col gap-2 border-t border-border pt-3">
+              {podio.map((r) => {
+                const persona = porId.get(r.id);
+                return (
+                  <li key={r.id} className="flex items-center gap-3">
+                    <span className="w-6 text-center text-lg" aria-label={`${r.puesto}.º puesto`}>
+                      {MEDALLA[r.puesto]}
+                    </span>
+                    {persona && (
+                      <Avatar
+                        nombre={persona.nombre}
+                        apodo={persona.apodo}
+                        avatarUrl={persona.avatarUrl}
+                        className="h-9 w-9 border border-border text-[11px] text-muted-foreground"
+                      />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
                       {nombre(r.id)}
                     </span>
-                    <span
-                      className={cn(
-                        "min-w-8 rounded-full px-2 py-0.5 text-center text-xs font-semibold",
-                        gana ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground",
-                      )}
-                    >
-                      {r.votos}
-                    </span>
-                  </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
-                    <div
-                      className={cn(
-                        "h-full rounded-full transition-[width] duration-700",
-                        gana ? "bg-primary" : "bg-primary/40",
-                      )}
-                      style={{ width: `${(r.votos / totalVotos) * 100}%` }}
-                    />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                    <span className="text-xs text-muted-foreground">{votos(r.votos)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {categoria.completos && (
+            <ul className="flex flex-col gap-2.5 border-t border-border pt-3">
+              {resultados.map((r) => {
+                const gana = r.puesto === 1;
+                return (
+                  <li key={r.id} className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className="w-5 text-center text-xs">
+                        {MEDALLA[r.puesto] ?? `${r.puesto}.º`}
+                      </span>
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate",
+                          gana ? "font-semibold text-foreground" : "text-muted-foreground",
+                        )}
+                      >
+                        {nombre(r.id)}
+                      </span>
+                      <span
+                        className={cn(
+                          "min-w-8 rounded-full px-2 py-0.5 text-center text-xs font-semibold",
+                          gana ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground",
+                        )}
+                      >
+                        {r.votos}
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
+                      <div
+                        className={cn(
+                          "h-full rounded-full transition-[width] duration-700",
+                          gana ? "bg-primary" : "bg-primary/40",
+                        )}
+                        style={{ width: `${(r.votos / totalVotos) * 100}%` }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </>
       )}
+      {accion}
     </li>
   );
 }

@@ -370,13 +370,13 @@ export async function elegirRevelador(
   }
   const categoria = await prisma.categoriaVotacion.findUnique({
     where: { id: categoriaId },
-    select: { aprobada: true, reveladaAt: true },
+    select: { aprobada: true, abiertaAt: true },
   });
   if (!categoria || !categoria.aprobada) {
     return { error: "Esa categoría no está." };
   }
-  if (categoria.reveladaAt) {
-    return { error: "Ya se reveló." };
+  if (categoria.abiertaAt) {
+    return { error: "Ya abrió el sobre: queda el que está." };
   }
   if (reveladorId) {
     const existe = await prisma.user.findUnique({
@@ -395,18 +395,46 @@ export async function elegirRevelador(
   return { ok: true };
 }
 
-// Solo el que presenta abre el sobre, y recién cuando cerró la votación. Desde ahí lo
-// ven todos (cuántos votos sacó cada uno, nunca quién votó a quién).
-export async function revelarCategoria(categoriaId: string): Promise<ResultadoVotacion> {
+// El que presenta abre el sobre: ve el podio solo en su celu (ni los admin lo ven).
+// Recién cuando cerró la votación.
+export async function abrirSobre(categoriaId: string): Promise<ResultadoVotacion> {
   const usuario = await requireUsuario();
   const categoria = await prisma.categoriaVotacion.findUnique({
     where: { id: categoriaId },
     select: {
       aprobada: true,
       reveladorId: true,
-      reveladaAt: true,
+      abiertaAt: true,
       temporada: { select: { apertura: true, prueba: true } },
     },
+  });
+  if (!categoria || !categoria.aprobada) {
+    return { error: "Esa categoría no está." };
+  }
+  if (categoria.reveladorId !== usuario.id) {
+    return { error: "Este sobre lo abre el que presenta la categoría." };
+  }
+  if (!votacionCerrada(categoria.temporada)) {
+    return { error: "Todavía se está votando: el sobre se abre en la despedida." };
+  }
+  if (!categoria.abiertaAt) {
+    await prisma.categoriaVotacion.update({
+      where: { id: categoriaId },
+      data: { abiertaAt: new Date() },
+    });
+  }
+  revalidar();
+  return { ok: true };
+}
+
+// Después de decirlo, el podio aparece en todos los celus. Lo hace el que presenta, o
+// un admin por él (si se olvidó o se quedó sin batería), siempre con el sobre ya
+// abierto.
+export async function mostrarATodos(categoriaId: string): Promise<ResultadoVotacion> {
+  const usuario = await requireUsuario();
+  const categoria = await prisma.categoriaVotacion.findUnique({
+    where: { id: categoriaId },
+    select: { aprobada: true, reveladorId: true, abiertaAt: true, reveladaAt: true },
   });
   if (!categoria || !categoria.aprobada) {
     return { error: "Esa categoría no está." };
@@ -414,11 +442,11 @@ export async function revelarCategoria(categoriaId: string): Promise<ResultadoVo
   if (categoria.reveladaAt) {
     return { ok: true };
   }
-  if (categoria.reveladorId !== usuario.id) {
-    return { error: "Este sobre lo abre el que presenta la categoría." };
+  if (categoria.reveladorId !== usuario.id && !esAdminVotaciones(usuario)) {
+    return { error: "Lo muestra el que presenta la categoría." };
   }
-  if (!votacionCerrada(categoria.temporada)) {
-    return { error: "Todavía se está votando: el sobre se abre en la despedida." };
+  if (!categoria.abiertaAt) {
+    return { error: "Primero el que presenta tiene que abrir el sobre." };
   }
   await prisma.categoriaVotacion.update({
     where: { id: categoriaId },
@@ -428,19 +456,27 @@ export async function revelarCategoria(categoriaId: string): Promise<ResultadoVo
   return { ok: true };
 }
 
-// Al final de la noche: un admin abre todos los sobres que falten de una. Se ven
-// cuántos votos sacó cada uno, nunca quién votó a quién.
-export async function revelarTodas(temporadaId: string): Promise<ResultadoVotacion> {
+// El final: con todas las categorías ya mostradas, los admin deciden si se ven los
+// votos completos (todos los votados, nunca quién votó a quién). No se vuelve atrás.
+export async function mostrarTodosLosVotos(temporadaId: string): Promise<ResultadoVotacion> {
   const chequeo = await temporadaParaAdmin(temporadaId);
   if ("error" in chequeo) {
     return chequeo;
   }
-  if (!votacionCerrada(chequeo.temporada)) {
-    return { error: "Todavía se está votando: se revela en la despedida." };
-  }
-  await prisma.categoriaVotacion.updateMany({
+  const faltan = await prisma.categoriaVotacion.count({
     where: { temporadaId, aprobada: true, reveladaAt: null },
-    data: { reveladaAt: new Date() },
+  });
+  if (faltan > 0) {
+    return {
+      error:
+        faltan === 1
+          ? "Falta mostrar 1 categoría."
+          : `Faltan mostrar ${faltan} categorías.`,
+    };
+  }
+  await prisma.temporadaVotacion.update({
+    where: { id: temporadaId },
+    data: { votosVisibles: true },
   });
   revalidar();
   return { ok: true };

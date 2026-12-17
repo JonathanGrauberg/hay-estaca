@@ -18,11 +18,42 @@ export interface CategoriaVista {
   miVoto: string | null;
   // El que presenta la categoría en la despedida (solo él abre el sobre).
   reveladorId: string | null;
+  // El que presenta ya abrió el sobre (lo está viendo en su celu).
+  abierta: boolean;
+  // Ya lo mostró a todos.
   revelada: boolean;
-  // Solo cuando se reveló: cuántos votos sacó cada uno (sin quién lo votó). Antes ni
-  // los admin lo ven.
-  resultados: { id: string; votos: number }[] | null;
+  // Lo que este usuario puede ver, nunca quién votó a quién:
+  // - el podio (puestos 1 a 3, con empates): el que presenta apenas abre el sobre, y
+  //   todos cuando lo muestra;
+  // - todos los votados, cuando los admin tocan "Mostrar todos los votos".
+  // Antes de eso, nada (ni los admin).
+  resultados: ResultadoVotado[] | null;
+  completos: boolean;
 }
+
+export interface ResultadoVotado {
+  id: string;
+  votos: number;
+  // 1, 2, 3... (empatados comparten puesto).
+  puesto: number;
+}
+
+// Ordena los votados y les pone el puesto (empatados, el mismo).
+export function ordenarResultados(votos: { votadoId: string }[]): ResultadoVotado[] {
+  const conteo = new Map<string, number>();
+  for (const voto of votos) {
+    conteo.set(voto.votadoId, (conteo.get(voto.votadoId) ?? 0) + 1);
+  }
+  const ordenados = [...conteo]
+    .map(([id, cantidad]) => ({ id, votos: cantidad }))
+    .sort((a, b) => b.votos - a.votos);
+  return ordenados.map((r) => ({
+    ...r,
+    puesto: 1 + ordenados.filter((o) => o.votos > r.votos).length,
+  }));
+}
+
+export const PUESTOS_PODIO = 3;
 
 export interface VotacionesVista {
   temporada: {
@@ -35,6 +66,8 @@ export interface VotacionesVista {
     publicada: boolean;
     // Los admin están ensayando la revelación (cuenta como cerrada).
     prueba: boolean;
+    // Los admin mostraron los votos completos de todas las categorías.
+    votosVisibles: boolean;
     diasQueFaltan: number;
   };
   categorias: CategoriaVista[];
@@ -121,16 +154,14 @@ export async function leerVotaciones(
   const categorias = temporada.categorias
     .filter((c) => c.aprobada)
     .map((c) => {
+      const abierta = c.abiertaAt !== null;
       const revelada = c.reveladaAt !== null;
+      const completos = revelada && temporada.votosVisibles;
+      const veoPodio = revelada || (abierta && c.reveladorId === userId);
       let resultados: CategoriaVista["resultados"] = null;
-      if (revelada) {
-        const conteo = new Map<string, number>();
-        for (const voto of c.votos) {
-          conteo.set(voto.votadoId, (conteo.get(voto.votadoId) ?? 0) + 1);
-        }
-        resultados = [...conteo]
-          .map(([id, votos]) => ({ id, votos }))
-          .sort((a, b) => b.votos - a.votos);
+      if (veoPodio) {
+        const todos = ordenarResultados(c.votos);
+        resultados = completos ? todos : todos.filter((r) => r.puesto <= PUESTOS_PODIO);
       }
       return {
         id: c.id,
@@ -139,8 +170,10 @@ export async function leerVotaciones(
         votaron: c.votos.length,
         miVoto: c.votos.find((v) => v.votanteId === userId)?.votadoId ?? null,
         reveladorId: c.reveladorId,
+        abierta,
         revelada,
         resultados,
+        completos,
       };
     });
 
@@ -161,6 +194,7 @@ export async function leerVotaciones(
       cerrada,
       publicada: temporada.publicada,
       prueba: temporada.prueba,
+      votosVisibles: temporada.votosVisibles,
       diasQueFaltan,
     },
     categorias,

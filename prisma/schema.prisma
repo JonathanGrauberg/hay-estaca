@@ -454,6 +454,9 @@ model TemporadaVotacion {
   // Ensayo de los admin (con la temporada oculta): se cierra como en la despedida para
   // probar la revelación; al terminar se borran esos votos y se tapan los sobres.
   prueba    Boolean  @default(false)
+  // Al final, después de mostrar todas las categorías, los admin deciden si se ven los
+  // votos completos (todos los votados de cada categoría). Hasta ahí, solo el podio.
+  votosVisibles Boolean @default(false)
   createdAt DateTime @default(now())
 
   categorias CategoriaVotacion[]
@@ -469,6 +472,9 @@ model CategoriaVotacion {
   // El que presenta esta categoría en la despedida: solo él abre el sobre. Hasta que
   // lo abre, nadie (ni los admins) ve los votos.
   reveladorId    String?
+  // El que presenta abrió el sobre: ve el podio solo en su celu.
+  abiertaAt      DateTime?
+  // Lo mostró a todos (el podio aparece en todos los celus).
   reveladaAt     DateTime?
   createdAt      DateTime @default(now())
 
