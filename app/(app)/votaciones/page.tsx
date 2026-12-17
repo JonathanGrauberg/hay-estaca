@@ -43,12 +43,7 @@ export default async function VotacionesPage() {
       )}
 
       {datos && esAdmin && (
-        <PublicarTemporada
-          temporadaId={datos.temporada.id}
-          publicada={datos.temporada.publicada}
-          prueba={datos.temporada.prueba}
-          cerradaPorFecha={datos.temporada.cerrada && !datos.temporada.prueba}
-        />
+        <PublicarTemporada temporadaId={datos.temporada.id} publicada={datos.temporada.publicada} />
       )}
 
       {datos ? (
