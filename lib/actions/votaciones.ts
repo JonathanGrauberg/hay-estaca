@@ -225,13 +225,16 @@ async function temporadaVotable(temporadaId: string, esAdmin: boolean) {
   return estaAbierta(temporada.apertura) ? YA_CERRADA : null;
 }
 
-// Cualquiera propone una categoría; la de un admin queda aprobada directo.
+// Las categorías las arman los admin (quedan aprobadas directo). El resto solo vota.
 export async function proponerCategoria(
   temporadaId: string,
   texto: string,
 ): Promise<ResultadoVotacion> {
   const usuario = await requireUsuario();
   const esAdmin = esAdminVotaciones(usuario);
+  if (!esAdmin) {
+    return { error: "Las categorías las arman los admin de las votaciones." };
+  }
   const error = await temporadaVotable(temporadaId, esAdmin);
   if (error) {
     return { error };

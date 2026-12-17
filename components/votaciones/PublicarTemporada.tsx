@@ -19,7 +19,7 @@ export function PublicarTemporada({
   function cambiar() {
     const mensaje = publicada
       ? "¿Ocultar las votaciones? Los demás vuelven a ver que las están preparando."
-      : "¿Publicar las votaciones? Todos van a poder proponer categorías y votar.";
+      : "¿Publicar las votaciones? Todos van a poder votar (las categorías quedan como están).";
     if (!window.confirm(mensaje)) return;
     setError(null);
     startTransition(async () => {
@@ -46,7 +46,7 @@ export function PublicarTemporada({
         </p>
         <p className="text-xs text-muted-foreground-2">
           {publicada
-            ? "Pueden proponer y votar."
+            ? "Todos pueden votar."
             : 'Los demás ven "Los admin de las votaciones están preparando la encuesta".'}
         </p>
         {error && <p className="text-xs text-primary">{error}</p>}

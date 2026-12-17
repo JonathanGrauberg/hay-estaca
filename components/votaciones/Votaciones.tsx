@@ -123,10 +123,10 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
         </Hoja>
       )}
       {hoja.tipo === "proponer" && (
-        <Hoja titulo={esAdmin ? "Nueva categoría" : "Proponer categoría"} onCerrar={cerrar}>
+        <Hoja titulo="Nueva categoría" onCerrar={cerrar}>
           <FormNombre
-            boton={esAdmin ? "Agregar" : "Proponer"}
-            nota={esAdmin ? null : "Aparece para votar cuando la aprueben los admin."}
+            boton="Agregar"
+            nota={null}
             guardar={(texto) => proponerCategoria(temporada.id, texto)}
             listo={cerrar}
           />
@@ -287,21 +287,21 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
       <section className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <h2 className={cn(tituloSeccion, "flex-1")}>CATEGORÍAS {temporada.anio}</h2>
-          <button
-            type="button"
-            onClick={() => setHoja({ tipo: "proponer" })}
-            className="flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {esAdmin ? "Categoría" : "Proponer"}
-          </button>
+          {esAdmin && (
+            <button
+              type="button"
+              onClick={() => setHoja({ tipo: "proponer" })}
+              className="flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Categoría
+            </button>
+          )}
         </div>
         {categorias.length === 0 ? (
           <p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground-2">
             Todavía no hay categorías.{" "}
-            {esAdmin
-              ? "Agregá una o aprobá las que propongan."
-              : 'Proponé una, tipo "El más tomador".'}
+            {esAdmin ? "Agregá la primera." : "Los admin las están armando."}
           </p>
         ) : (
           <ul className="flex flex-col gap-2 lg:grid lg:grid-cols-2">
@@ -379,10 +379,10 @@ export function Votaciones({ datos, yoId, esAdmin, esAdminGrupo }: VotacionesPro
         )}
       </section>
 
-      {pendientes.length > 0 && (
+      {esAdmin && pendientes.length > 0 && (
         <section className="flex flex-col gap-2">
           <h2 className={tituloSeccion}>
-            {esAdmin ? "PROPUESTAS PARA APROBAR" : "PROPUESTAS (ESPERAN A LOS ADMIN)"}
+            PROPUESTAS PARA APROBAR
           </h2>
           <ul className="flex flex-col gap-2">
             {pendientes.map((propuesta) => (
@@ -648,7 +648,7 @@ function ElegirAdmins({ integrantes, yoId }: { integrantes: IntegranteVoto[]; yo
   return (
     <div className="flex flex-col gap-4">
       <p className="text-xs text-muted-foreground-2">
-        Te ayudan a armar las categorías, aprobar propuestas y elegir quién revela cada
+        Te ayudan a armar y editar las categorías y a elegir quién revela cada
         sobre. Los votos no los ve nadie hasta que se abre el sobre. Tocá para sumar o
         sacar.
       </p>

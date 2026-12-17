@@ -28,7 +28,7 @@ export default async function VotacionesPage() {
         <EmptyState
           icon={Hourglass}
           title="Los admin de las votaciones están preparando la encuesta"
-          description="Cuando esté lista vas a poder proponer categorías y votar en secreto hasta la despedida de año."
+          description="Cuando esté lista vas a poder votar en secreto hasta la despedida de año."
         />
       </main>
     );
